@@ -1,0 +1,190 @@
+version: '3.8'
+
+services:
+  # API Gateway
+  gateway:
+    build:
+      context: ./phillet-gateway
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+    environment:
+      - GATEWAY_PORT=8080
+      - GATEWAY_GRPC_PORT=9090
+      - GATEWAY_JWT_SECRET=your-super-secret-jwt-key-change-in-production
+      - GATEWAY_JWT_EXPIRATION=24h
+      - GATEWAY_REFRESH_EXPIRATION=168h
+      - GATEWAY_LOG_LEVEL=info
+      - GATEWAY_CORS_ORIGINS=http://localhost:3000,http://localhost:3001
+      - GATEWAY_CORS_METHODS=GET,POST,PUT,DELETE,OPTIONS
+      - GATEWAY_CORS_HEADERS=*
+      - GATEWAY_CORS_CREDENTIALS=true
+      - GATEWAY_RATE_LIMIT_ENABLED=true
+      - GATEWAY_RATE_LIMIT_RPM=100
+      - GATEWAY_RATE_LIMIT_BURST=20
+      # Auth Service
+      - AUTH_SERVICE_HOST=auth
+      - AUTH_SERVICE_PORT=50051
+      # Wallet Core Service
+      - WALLET_CORE_HOST=wallet-core
+      - WALLET_CORE_PORT=50052
+      # Chain Connector Service
+      - CHAIN_CONNECTOR_HOST=chain-connector
+      - CHAIN_CONNECTOR_PORT=50053
+    depends_on:
+      - auth
+      - wallet-core
+      - chain-connector
+    networks:
+      - phillet-network
+
+  # Auth Service
+  auth:
+    build:
+      context: ./phillet-auth
+      dockerfile: Dockerfile
+    ports:
+      - "50051:50051"
+    environment:
+      - AUTH_SERVICE_PORT=50051
+      - AUTH_DB_HOST=postgres
+      - AUTH_DB_PORT=5432
+      - AUTH_DB_NAME=phillet_auth
+      - AUTH_DB_USER=phillet_user
+      - AUTH_DB_PASSWORD=phillet_password
+      - AUTH_JWT_SECRET=your-super-secret-jwt-key-change-in-production
+      - AUTH_JWT_EXPIRATION=24h
+      - AUTH_REFRESH_EXPIRATION=168h
+      - AUTH_BCRYPT_COST=12
+    depends_on:
+      - postgres
+    networks:
+      - phillet-network
+
+  # Wallet Core Service
+  wallet-core:
+    build:
+      context: ./phillet-wallet-core
+      dockerfile: Dockerfile
+    ports:
+      - "50052:50052"
+    environment:
+      - WALLET_CORE_PORT=50052
+      - WALLET_DB_HOST=postgres
+      - WALLET_DB_PORT=5432
+      - WALLET_DB_NAME=phillet_wallet
+      - WALLET_DB_USER=phillet_user
+      - WALLET_DB_PASSWORD=phillet_password
+      - WALLET_JWT_SECRET=your-super-secret-jwt-key-change-in-production
+    depends_on:
+      - postgres
+    networks:
+      - phillet-network
+
+  # Chain Connector Service
+  chain-connector:
+    build:
+      context: ./phillet-chain-connector
+      dockerfile: Dockerfile
+    ports:
+      - "50053:50053"
+    environment:
+      - CHAIN_CONNECTOR_PORT=50053
+      - ETHEREUM_RPC_URL=https://goerli.infura.io/v3/your-infura-project-id
+      - POLYGON_RPC_URL=https://polygon-mumbai.infura.io/v3/your-infura-project-id
+      - SOLANA_RPC_URL=https://api.devnet.solana.com
+    networks:
+      - phillet-network
+
+  # Frontend
+  frontend:
+    build:
+      context: ./phillet-web
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8080
+      - NEXT_PUBLIC_ENVIRONMENT=development
+      - NEXT_PUBLIC_APP_VERSION=0.1.0
+    depends_on:
+      - gateway
+    networks:
+      - phillet-network
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=phillet
+      - POSTGRES_USER=phillet_user
+      - POSTGRES_PASSWORD=phillet_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./phillet-auth/migrations:/docker-entrypoint-initdb.d
+    networks:
+      - phillet-network
+
+  # Redis (для кэширования и сессий)
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - phillet-network
+
+  # NATS (для межсервисного взаимодействия)
+  nats:
+    image: nats:2.9-alpine
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    command: -js -m 8222
+    networks:
+      - phillet-network
+
+  # ClickHouse (для аналитики)
+  clickhouse:
+    image: clickhouse/clickhouse-server:23.8
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    environment:
+      - CLICKHOUSE_DB=phillet_analytics
+      - CLICKHOUSE_USER=default
+      - CLICKHOUSE_PASSWORD=
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    networks:
+      - phillet-network
+
+  # ArangoDB (для графовых запросов)
+  arangodb:
+    image: arangodb:3.11
+    ports:
+      - "8529:8529"
+    environment:
+      - ARANGO_ROOT_PASSWORD=phillet_password
+      - ARANGO_DB_NAME=phillet_graph
+    volumes:
+      - arangodb_data:/var/lib/arangodb3
+      - arangodb_apps_data:/var/lib/arangodb3-apps
+    networks:
+      - phillet-network
+
+volumes:
+  postgres_data:
+  redis_data:
+  clickhouse_data:
+  arangodb_data:
+  arangodb_apps_data:
+
+networks:
+  phillet-network:
+    driver: bridge
+1111
